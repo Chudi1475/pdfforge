@@ -920,7 +920,9 @@ def split_pdf(path: str, out_dir: str, mode: str = "single",
                 while b < src.page_count - 1:
                     new = fitz.open(); new.insert_pdf(src, from_page=a, to_page=b + 1)
                     buf2 = new.tobytes(); new.close()
-                    if len(buf2) > target and b > a:
+                    # buf already holds at least page a, so stop as soon as
+                    # adding the next page would go over the limit
+                    if len(buf2) > target:
                         break
                     b += 1; buf = buf2
                 out = os.path.join(out_dir, f"{stem}_part{part}.pdf")
