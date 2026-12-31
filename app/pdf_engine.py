@@ -935,9 +935,15 @@ def split_pdf(path: str, out_dir: str, mode: str = "single",
 def compress_pdf(in_path: str, out_path: str, image_quality: int = 60,
                  max_image_dim: int = 1500):
     src = fitz.open(in_path)
+    done: set[int] = set()
     for page in src:
         for img in page.get_images(full=True):
-            xref = img[0]
+            xref, smask = img[0], img[1]
+            # an image shared by several pages only needs re-encoding once;
+            # images with a soft mask (transparency) cannot become JPEG
+            if xref in done or smask:
+                continue
+            done.add(xref)
             try:
                 pix = fitz.Pixmap(src, xref)
                 if pix.n - pix.alpha >= 4:
@@ -948,7 +954,11 @@ def compress_pdf(in_path: str, out_path: str, image_quality: int = 60,
                 buf = io.BytesIO()
                 im = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
                 im.save(buf, format="JPEG", quality=image_quality, optimize=True)
-                src.update_stream(xref, buf.getvalue())
+                # replace_image rewrites the whole image object (filter,
+                # colorspace, size). update_stream alone left the old
+                # /FlateDecode dictionary around JPEG bytes, which decoded
+                # as a black image.
+                page.replace_image(xref, stream=buf.getvalue())
             except Exception:
                 continue
     src.save(out_path, garbage=4, deflate=True, deflate_images=True,
