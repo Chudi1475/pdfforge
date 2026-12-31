@@ -115,25 +115,28 @@ class PdfDocument:
         self.snapshot()
         self.doc.set_metadata(meta)
 
+    # action dictionaries can sit at these keys of any object, either as a
+    # separate object or inline; "" is an action object itself
+    _JS_ACTION_PREFIXES = ("", "A/", "OpenAction/") + tuple(
+        f"AA/{k}/" for k in ("O", "C", "K", "F", "V", "Fo", "Bl", "D", "U", "E",
+                             "X", "PO", "PC", "PV", "PI", "WC", "WS", "DS",
+                             "WP", "DP"))
+
     def sanitize(self):
-        """Strip metadata + remove embedded JS + clear hidden info."""
+        """Strip metadata (Info and XMP) + neutralize all embedded JavaScript."""
         self.snapshot()
-        # clear metadata
-        empty = {k: "" for k in (self.doc.metadata or {}).keys()}
-        try:
-            self.doc.set_metadata(empty)
-        except Exception:
-            pass
-        # remove JS actions
-        try:
-            for i in range(self.page_count):
-                page = self.doc[i]
-                for annot in (page.annots() or []):
-                    info = annot.info or {}
-                    if "javascript" in str(info).lower():
-                        page.delete_annot(annot)
-        except Exception:
-            pass
+        self.doc.set_metadata({})
+        self.doc.del_xml_metadata()
+        # Empty the script of every JavaScript action in the file: document
+        # open action, named document scripts, page/field additional
+        # actions, and link/annotation actions.
+        for xref in range(1, self.doc.xref_length()):
+            if "/JavaScript" not in self.doc.xref_object(xref, compressed=True):
+                continue
+            for prefix in self._JS_ACTION_PREFIXES:
+                kind, val = self.doc.xref_get_key(xref, prefix + "S")
+                if kind == "name" and val == "/JavaScript":
+                    self.doc.xref_set_key(xref, prefix + "JS", "()")
 
     # ----- rendering -----
     def render(self, index: int, zoom: float = 1.0) -> bytes:
