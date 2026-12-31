@@ -211,6 +211,24 @@ def pdf_to_html(in_path: str, out_path: str, embed_images: bool = True,
     Path(out_path).write_text("\n".join(parts), encoding="utf-8")
 
 
+def _rtf_escape_unicode(txt: str) -> str:
+    """RTF is a 7-bit format: anything outside ASCII must be written as
+    \\uN? with N a signed 16-bit UTF-16 code unit (surrogate pairs for
+    characters above U+FFFF)."""
+    out = []
+    for ch in txt:
+        if ord(ch) < 128:
+            out.append(ch)
+            continue
+        data = ch.encode("utf-16-le")
+        for i in range(0, len(data), 2):
+            unit = int.from_bytes(data[i:i + 2], "little")
+            if unit > 32767:
+                unit -= 65536
+            out.append(f"\\u{unit}?")
+    return "".join(out)
+
+
 def pdf_to_rtf(in_path: str, out_path: str):
     """Plain text wrapped in minimal RTF for compatibility."""
     src = fitz.open(in_path)
@@ -218,12 +236,12 @@ def pdf_to_rtf(in_path: str, out_path: str):
     try:
         for i in range(src.page_count):
             if i > 0:
-                body.append("\\page")
+                body.append("\\page ")
             txt = src[i].get_text("text")
             # escape RTF specials
             txt = txt.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
             txt = txt.replace("\n", "\\par ")
-            body.append(txt)
+            body.append(_rtf_escape_unicode(txt))
     finally:
         src.close()
     rtf = "{\\rtf1\\ansi\\deff0 " + "".join(body) + "}"
