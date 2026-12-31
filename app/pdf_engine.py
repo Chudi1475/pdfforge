@@ -706,8 +706,12 @@ class PdfDocument:
             target_h = target_w * (img_h / img_w)
             x0 = (r.width - target_w) / 2
             y0 = (r.height - target_h) / 2
-            page.insert_image(fitz.Rect(x0, y0, x0 + target_w, y0 + target_h),
-                              stream=data, overlay=True, rotate=rotation)
+            # insert_image works in unrotated page space: map the displayed
+            # rect into it and turn the image with the page, so it is
+            # centered and upright as the reader sees the page
+            rect = fitz.Rect(x0, y0, x0 + target_w, y0 + target_h) * page.derotation_matrix
+            page.insert_image(rect, stream=data, overlay=True,
+                              rotate=(rotation + page.rotation) % 360)
 
     def add_page_numbers(self, start: int = 1, fontsize: int = 11,
                          color=(0, 0, 0), position: str = "bottom-center",
