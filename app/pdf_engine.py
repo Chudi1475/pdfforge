@@ -991,10 +991,11 @@ def compress_pdf(in_path: str, out_path: str, image_quality: int = 60,
     done: set[int] = set()
     for page in src:
         for img in page.get_images(full=True):
-            xref, smask = img[0], img[1]
+            xref, smask, bpc = img[0], img[1], img[4]
             # an image shared by several pages only needs re-encoding once;
-            # images with a soft mask (transparency) cannot become JPEG
-            if xref in done or smask:
+            # images with a soft mask (transparency) cannot become JPEG, and
+            # neither can 1-bit images (bilevel scans, stencil masks)
+            if xref in done or smask or bpc == 1:
                 continue
             done.add(xref)
             try:
@@ -1005,7 +1006,9 @@ def compress_pdf(in_path: str, out_path: str, image_quality: int = 60,
                     scale = max_image_dim / max(pix.width, pix.height)
                     pix = fitz.Pixmap(pix, int(pix.width * scale), int(pix.height * scale), True)
                 buf = io.BytesIO()
-                im = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+                # grayscale stays single channel; everything else is RGB here
+                mode = "L" if pix.n == 1 else "RGB"
+                im = Image.frombytes(mode, (pix.width, pix.height), pix.samples)
                 im.save(buf, format="JPEG", quality=image_quality, optimize=True)
                 # replace_image rewrites the whole image object (filter,
                 # colorspace, size). update_stream alone left the old
