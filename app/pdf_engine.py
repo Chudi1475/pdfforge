@@ -625,12 +625,15 @@ class PdfDocument:
         for i in range(self.page_count):
             page = self.doc[i]
             r = page.rect
-            cx, cy = r.width / 2, r.height / 2
+            # TextWriter works in unrotated page space: map the displayed
+            # center into it and add the page rotation to the angle, so the
+            # watermark is centered and angled as the reader sees the page
+            c = fitz.Point(r.width / 2, r.height / 2) * page.derotation_matrix
             font = fitz.Font("helv")
             text_w = font.text_length(text, fontsize=fontsize)
             tw = fitz.TextWriter(page.rect, opacity=opacity, color=color)
-            tw.append((cx - text_w / 2, cy + fontsize / 3), text, font=font, fontsize=fontsize)
-            tw.write_text(page, morph=(fitz.Point(cx, cy), fitz.Matrix(rotation)))
+            tw.append((c.x - text_w / 2, c.y + fontsize / 3), text, font=font, fontsize=fontsize)
+            tw.write_text(page, morph=(c, fitz.Matrix(rotation + page.rotation)))
 
     def add_image_watermark(self, image_path: str, opacity: float = 0.3,
                             scale: float = 0.5, rotation: int = 0):
