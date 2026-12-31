@@ -656,7 +656,7 @@ class PdfDocument:
             label = pattern.replace("{n}", str(start + i)).replace("{N}", str(start + total - 1))
             tw = fitz.get_text_length(label, fontsize=fontsize)
             pos = self._position_for(position, r, tw)
-            page.insert_text(pos, label, fontsize=fontsize, color=color)
+            self._insert_upright(page, pos, label, fontsize=fontsize, color=color)
 
     def add_header_footer(self, *,
                           header_left: str = "", header_center: str = "", header_right: str = "",
@@ -675,7 +675,7 @@ class PdfDocument:
                 if align == "left": x = margin
                 elif align == "right": x = r.width - margin - tw
                 else: x = (r.width - tw) / 2
-                page.insert_text((x, y), txt, fontsize=fontsize, color=color)
+                self._insert_upright(page, (x, y), txt, fontsize=fontsize, color=color)
             render(header_left, margin, "left")
             render(header_center, margin, "center")
             render(header_right, margin, "right")
@@ -683,11 +683,20 @@ class PdfDocument:
             render(footer_center, r.height - margin + fontsize, "center")
             render(footer_right, r.height - margin + fontsize, "right")
 
+    @staticmethod
+    def _insert_upright(page, point, text: str, **kwargs):
+        """insert_text() works in unrotated page space. Map a point given in
+        displayed (page.rect) coordinates into it and rotate the text with
+        the page, so it lands where the reader sees it and reads upright."""
+        pt = fitz.Point(*point) * page.derotation_matrix
+        page.insert_text(pt, text, rotate=page.rotation, **kwargs)
+
     def _position_for(self, position: str, r, text_w: float) -> tuple:
+        # right-aligned labels end 30pt from the edge, mirroring the left side
         if position == "bottom-center": return (r.width / 2 - text_w / 2, r.height - 20)
-        if position == "bottom-right":  return (r.width - 40, r.height - 20)
+        if position == "bottom-right":  return (r.width - 30 - text_w, r.height - 20)
         if position == "bottom-left":   return (30, r.height - 20)
-        if position == "top-right":     return (r.width - 40, 30)
+        if position == "top-right":     return (r.width - 30 - text_w, 30)
         if position == "top-left":      return (30, 30)
         return (r.width / 2 - text_w / 2, 30)
 
