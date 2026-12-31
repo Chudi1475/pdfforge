@@ -84,10 +84,11 @@ class MergeDialog(QDialog):
 
 # ===================== SPLIT =====================
 class SplitDialog(QDialog):
-    def __init__(self, source_path: str, page_count: int, parent=None):
+    def __init__(self, source_path: str, page_count: int, parent=None, password=None):
         super().__init__(parent)
         self.setWindowTitle("Split PDF")
         self.source = source_path; self.page_count = page_count
+        self.password = password
         self.resize(500, 360)
         v = QVBoxLayout(self)
         v.addWidget(QLabel(f"Source: {os.path.basename(source_path)} ({page_count} pages)"))
@@ -138,18 +139,22 @@ class SplitDialog(QDialog):
         if not out_dir: return
         try:
             if self.rb_single.isChecked():
-                files = eng.split_pdf(self.source, out_dir, mode="single")
+                files = eng.split_pdf(self.source, out_dir, mode="single",
+                                      password=self.password)
             elif self.rb_ranges.isChecked():
                 ranges = self._parse_ranges(self.ranges_edit.text())
                 if not ranges:
                     QMessageBox.warning(self, "Split", "Enter at least one range"); return
-                files = eng.split_pdf(self.source, out_dir, mode="ranges", ranges=ranges)
+                files = eng.split_pdf(self.source, out_dir, mode="ranges", ranges=ranges,
+                                      password=self.password)
             elif self.rb_count.isChecked():
                 files = eng.split_pdf(self.source, out_dir, mode="by_count",
-                                      by_page_count=self.count_spin.value())
+                                      by_page_count=self.count_spin.value(),
+                                      password=self.password)
             else:
                 files = eng.split_pdf(self.source, out_dir, mode="by_size",
-                                      by_size_kb=self.size_spin.value())
+                                      by_size_kb=self.size_spin.value(),
+                                      password=self.password)
             QMessageBox.information(self, "Split", f"Wrote {len(files)} file(s) to {out_dir}")
             self.accept()
         except Exception as e:
@@ -208,10 +213,11 @@ class EncryptDialog(QDialog):
 
 # ===================== COMPRESS =====================
 class CompressDialog(QDialog):
-    def __init__(self, source_path: str, parent=None):
+    def __init__(self, source_path: str, parent=None, password=None):
         super().__init__(parent)
         self.setWindowTitle("Compress PDF")
         self.source = source_path
+        self.password = password
         v = QVBoxLayout(self)
         v.addWidget(QLabel("Re-save with cleanup and image downsampling."))
         form = QFormLayout()
@@ -247,7 +253,7 @@ class CompressDialog(QDialog):
         try:
             before = os.path.getsize(self.source)
             eng.compress_pdf(self.source, out, image_quality=self.quality.value(),
-                             max_image_dim=self.dim.value())
+                             max_image_dim=self.dim.value(), password=self.password)
             after = os.path.getsize(out)
             saved = (1 - after / before) * 100
             QMessageBox.information(self, "Compress",
@@ -263,14 +269,16 @@ class OcrWorker(QThread):
     finished_ok = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, src, dst, tcmd, lang):
+    def __init__(self, src, dst, tcmd, lang, password=None):
         super().__init__()
         self.src, self.dst, self.tcmd, self.lang = src, dst, tcmd, lang
+        self.password = password
 
     def run(self):
         try:
             ok = eng.ocr_pdf(self.src, self.dst, tesseract_cmd=self.tcmd, language=self.lang,
-                             progress=lambda i, n: self.progress.emit(i, n))
+                             progress=lambda i, n: self.progress.emit(i, n),
+                             password=self.password)
             if ok: self.finished_ok.emit(self.dst)
             else: self.failed.emit("OCR failed — is Tesseract installed?")
         except Exception as e:
@@ -278,10 +286,11 @@ class OcrWorker(QThread):
 
 
 class OcrDialog(QDialog):
-    def __init__(self, source_path: str, parent=None):
+    def __init__(self, source_path: str, parent=None, password=None):
         super().__init__(parent)
         self.setWindowTitle("Make searchable (OCR)")
         self.source = source_path
+        self.password = password
         v = QVBoxLayout(self)
         v.addWidget(QLabel("Run OCR to make scanned text searchable."))
         form = QFormLayout()
@@ -314,7 +323,8 @@ class OcrDialog(QDialog):
                                              f"{Path(self.source).stem}_ocr.pdf", "PDF (*.pdf)")
         if not out: return
         self.b_ok.setEnabled(False)
-        self.worker = OcrWorker(self.source, out, self.tess.text(), self.lang.currentText())
+        self.worker = OcrWorker(self.source, out, self.tess.text(), self.lang.currentText(),
+                                password=self.password)
         self.worker.progress.connect(lambda i, n: (self.bar.setMaximum(n), self.bar.setValue(i)))
         self.worker.finished_ok.connect(self._done); self.worker.failed.connect(self._fail)
         self.worker.start()
@@ -865,10 +875,11 @@ class SignatureDialog(QDialog):
 
 # ===================== EXPORT =====================
 class ExportDialog(QDialog):
-    def __init__(self, source_path: str, parent=None):
+    def __init__(self, source_path: str, parent=None, password=None):
         super().__init__(parent)
         self.setWindowTitle("Export PDF")
         self.source = source_path; self.resize(440, 380)
+        self.password = password
         v = QVBoxLayout(self)
         v.addWidget(QLabel("Choose a target format:"))
         g = QGroupBox(); gl = QVBoxLayout(g)
@@ -899,32 +910,34 @@ class ExportDialog(QDialog):
             if self.rb_docx.isChecked():
                 out, _ = QFileDialog.getSaveFileName(self, "Save Word", f"{stem}.docx", "Word (*.docx)")
                 if not out: return
-                converters.pdf_to_docx(self.source, out)
+                converters.pdf_to_docx(self.source, out, password=self.password)
             elif self.rb_xlsx.isChecked():
                 out, _ = QFileDialog.getSaveFileName(self, "Save Excel", f"{stem}.xlsx", "Excel (*.xlsx)")
                 if not out: return
-                converters.pdf_to_xlsx(self.source, out)
+                converters.pdf_to_xlsx(self.source, out, password=self.password)
             elif self.rb_html.isChecked():
                 out, _ = QFileDialog.getSaveFileName(self, "Save HTML", f"{stem}.html", "HTML (*.html)")
                 if not out: return
-                converters.pdf_to_html(self.source, out)
+                converters.pdf_to_html(self.source, out, password=self.password)
             elif self.rb_rtf.isChecked():
                 out, _ = QFileDialog.getSaveFileName(self, "Save RTF", f"{stem}.rtf", "RTF (*.rtf)")
                 if not out: return
-                converters.pdf_to_rtf(self.source, out)
+                converters.pdf_to_rtf(self.source, out, password=self.password)
             elif self.rb_txt.isChecked():
                 out, _ = QFileDialog.getSaveFileName(self, "Save text", f"{stem}.txt", "Text (*.txt)")
                 if not out: return
-                eng.extract_text(self.source, out)
+                eng.extract_text(self.source, out, password=self.password)
             else:
                 out_dir = QFileDialog.getExistingDirectory(self, "Output folder")
                 if not out_dir: return
                 if self.rb_png.isChecked():
-                    eng.pdf_to_images(self.source, out_dir, fmt="png", dpi=self.dpi.value())
+                    eng.pdf_to_images(self.source, out_dir, fmt="png", dpi=self.dpi.value(),
+                                      password=self.password)
                 elif self.rb_jpg.isChecked():
-                    eng.pdf_to_images(self.source, out_dir, fmt="jpg", dpi=self.dpi.value())
+                    eng.pdf_to_images(self.source, out_dir, fmt="jpg", dpi=self.dpi.value(),
+                                      password=self.password)
                 else:
-                    eng.extract_images(self.source, out_dir)
+                    eng.extract_images(self.source, out_dir, password=self.password)
                 QMessageBox.information(self, "Export", f"Wrote files to {out_dir}")
                 self.accept(); return
             QMessageBox.information(self, "Export", f"Saved to {out}")

@@ -50,6 +50,18 @@ class RedactionMark:
     fill: tuple = (0, 0, 0)
 
 
+def open_pdf(path: str, password: Optional[str] = None) -> fitz.Document:
+    """Open a PDF from disk, unlocking it with `password` if it is encrypted."""
+    doc = fitz.open(path)
+    if doc.needs_pass:
+        ok = password is not None and doc.authenticate(password)
+        if not ok:
+            doc.close()
+            raise PermissionError("Password required" if password is None
+                                  else "Wrong password")
+    return doc
+
+
 # ----------------------------------------------------------------------
 # document wrapper
 # ----------------------------------------------------------------------
@@ -58,18 +70,15 @@ class PdfDocument:
 
     def __init__(self, path: Optional[str] = None, password: Optional[str] = None):
         self.path: Optional[str] = path
+        # kept so tools that reopen self.path can unlock it again
+        self.password: Optional[str] = password
         self._history: list[bytes] = []
         self._future: list[bytes] = []
         self.pending_redactions: list[RedactionMark] = []
         if path is None:
             self.doc = fitz.open()
         else:
-            self.doc = fitz.open(path)
-            if self.doc.needs_pass:
-                if password is None:
-                    raise PermissionError("Password required")
-                if not self.doc.authenticate(password):
-                    raise PermissionError("Wrong password")
+            self.doc = open_pdf(path, password)
 
     # ----- history -----
     def snapshot(self):
@@ -894,7 +903,7 @@ class PdfDocument:
             self.doc.close()
         except Exception:
             pass
-        self.doc = fitz.open(self.path)
+        self.doc = open_pdf(self.path, self.password)
         self._history.clear()
         self._future.clear()
         self.pending_redactions.clear()
@@ -922,10 +931,11 @@ def merge_pdfs(paths: list[str], out_path: str, progress: Optional[Callable] = N
 def split_pdf(path: str, out_dir: str, mode: str = "single",
               ranges: Optional[list[tuple[int, int]]] = None,
               by_size_kb: Optional[int] = None,
-              by_page_count: Optional[int] = None) -> list[str]:
+              by_page_count: Optional[int] = None,
+              password: Optional[str] = None) -> list[str]:
     """mode: single | ranges | by_size | by_count"""
     results = []
-    src = fitz.open(path)
+    src = open_pdf(path, password)
     stem = Path(path).stem
     try:
         if mode == "single":
@@ -976,8 +986,8 @@ def split_pdf(path: str, out_dir: str, mode: str = "single",
 
 
 def compress_pdf(in_path: str, out_path: str, image_quality: int = 60,
-                 max_image_dim: int = 1500):
-    src = fitz.open(in_path)
+                 max_image_dim: int = 1500, password: Optional[str] = None):
+    src = open_pdf(in_path, password)
     done: set[int] = set()
     for page in src:
         for img in page.get_images(full=True):
@@ -1032,8 +1042,9 @@ def decrypt_pdf(in_path: str, out_path: str, password: str):
 
 
 def pdf_to_images(in_path: str, out_dir: str, fmt: str = "png", dpi: int = 200,
-                  progress: Optional[Callable] = None) -> list[str]:
-    src = fitz.open(in_path)
+                  progress: Optional[Callable] = None,
+                  password: Optional[str] = None) -> list[str]:
+    src = open_pdf(in_path, password)
     stem = Path(in_path).stem
     results = []
     mat = fitz.Matrix(dpi / 72, dpi / 72)
@@ -1072,8 +1083,8 @@ def images_to_pdf(image_paths: list[str], out_path: str,
     new.close()
 
 
-def extract_text(in_path: str, out_path: str):
-    src = fitz.open(in_path)
+def extract_text(in_path: str, out_path: str, password: Optional[str] = None):
+    src = open_pdf(in_path, password)
     with open(out_path, "w", encoding="utf-8") as f:
         for i in range(src.page_count):
             f.write(f"--- Page {i+1} ---\n")
@@ -1082,8 +1093,9 @@ def extract_text(in_path: str, out_path: str):
     src.close()
 
 
-def extract_images(in_path: str, out_dir: str) -> list[str]:
-    src = fitz.open(in_path)
+def extract_images(in_path: str, out_dir: str,
+                   password: Optional[str] = None) -> list[str]:
+    src = open_pdf(in_path, password)
     stem = Path(in_path).stem
     results = []
     for i in range(src.page_count):
@@ -1100,14 +1112,15 @@ def extract_images(in_path: str, out_dir: str) -> list[str]:
 
 
 def ocr_pdf(in_path: str, out_path: str, tesseract_cmd: Optional[str] = None,
-            language: str = "eng", progress: Optional[Callable] = None) -> bool:
+            language: str = "eng", progress: Optional[Callable] = None,
+            password: Optional[str] = None) -> bool:
     try:
         import pytesseract
     except ImportError:
         return False
     if tesseract_cmd:
         pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
-    src = fitz.open(in_path)
+    src = open_pdf(in_path, password)
     out = fitz.open()
     try:
         for i in range(src.page_count):
