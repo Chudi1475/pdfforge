@@ -415,6 +415,35 @@ class PdfDocument:
         return self.doc.get_toc(simple=True) or []
 
     # ----- search & text -----
+    @staticmethod
+    def _find_quads(page, text: str, case_sensitive: bool = False) -> list:
+        """page.search_for() is always case-insensitive. When case_sensitive
+        is set, keep only hits whose characters on the page match `text`
+        exactly (ignoring whitespace, since a hit can wrap across lines)."""
+        quads = page.search_for(text, quads=True)
+        if not case_sensitive or not quads:
+            return quads
+        chars = []
+        for block in page.get_text("rawdict").get("blocks", []):
+            for line in block.get("lines", []):
+                for span in line.get("spans", []):
+                    for ch in span.get("chars", []):
+                        if not ch["c"].isspace():
+                            chars.append((ch["c"], fitz.Rect(ch["bbox"])))
+        wanted = "".join(text.split())
+        kept = []
+        for q in quads:
+            r = q.rect
+            r = fitz.Rect(r.x0 - 1, r.y0 - 1, r.x1 + 1, r.y1 + 1)
+            got = "".join(c for c, bb in chars
+                          if r.contains(fitz.Point((bb.x0 + bb.x1) / 2,
+                                                   (bb.y0 + bb.y1) / 2)))
+            # a multi-line hit yields one quad per line, so each piece only
+            # has to be part of the search text
+            if got and got in wanted:
+                kept.append(q)
+        return kept
+
     def search(self, text: str, page_index: Optional[int] = None,
                case_sensitive: bool = False, whole_words: bool = False) -> list:
         results = []
@@ -424,7 +453,7 @@ class PdfDocument:
             flags |= fitz.TEXT_DEHYPHENATE
         for i in pages:
             page = self.doc[i]
-            quads = page.search_for(text, quads=True)
+            quads = self._find_quads(page, text, case_sensitive)
             for q in quads:
                 if whole_words:
                     # quick filter: extract text near quad and verify word boundary
@@ -450,7 +479,7 @@ class PdfDocument:
         count = 0
         for i in range(self.page_count):
             page = self.doc[i]
-            quads = page.search_for(find, quads=True)
+            quads = self._find_quads(page, find, case_sensitive)
             if not quads:
                 continue
             # Determine fontsize from quad height if not provided
@@ -545,7 +574,7 @@ class PdfDocument:
         count = 0
         for i in range(self.page_count):
             page = self.doc[i]
-            quads = page.search_for(text, quads=True)
+            quads = self._find_quads(page, text, case_sensitive)
             for q in quads:
                 page.add_redact_annot(q.rect, fill=(0, 0, 0))
                 count += 1
