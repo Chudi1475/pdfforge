@@ -12,14 +12,16 @@ from pathlib import Path
 import fitz
 from PIL import Image
 
+from .pdf_engine import open_pdf
+
 
 def pdf_to_docx(in_path: str, out_path: str, include_images: bool = True,
-                progress=None) -> int:
+                progress=None, password=None) -> int:
     """Extract text + (optionally) images from each page into a .docx."""
     from docx import Document
     from docx.shared import Inches, Pt, RGBColor
 
-    src = fitz.open(in_path)
+    src = open_pdf(in_path, password)
     docx = Document()
     page_count = src.page_count
 
@@ -91,13 +93,13 @@ def pdf_to_docx(in_path: str, out_path: str, include_images: bool = True,
     return page_count
 
 
-def pdf_to_xlsx(in_path: str, out_path: str, progress=None) -> int:
+def pdf_to_xlsx(in_path: str, out_path: str, progress=None, password=None) -> int:
     """Extract tables from each page into a workbook. Pages without tables
     get a plain text column on a fallback sheet."""
     from openpyxl import Workbook
     from openpyxl.styles import Font, Alignment, PatternFill
 
-    src = fitz.open(in_path)
+    src = open_pdf(in_path, password)
     wb = Workbook()
     wb.remove(wb.active)
     total_tables = 0
@@ -150,10 +152,10 @@ def pdf_to_xlsx(in_path: str, out_path: str, progress=None) -> int:
 
 
 def pdf_to_html(in_path: str, out_path: str, embed_images: bool = True,
-                progress=None) -> None:
+                progress=None, password=None) -> None:
     """Render each page's text + images to a single HTML document."""
     import base64
-    src = fitz.open(in_path)
+    src = open_pdf(in_path, password)
     title = Path(in_path).stem
     parts = [
         "<!doctype html>",
@@ -229,9 +231,9 @@ def _rtf_escape_unicode(txt: str) -> str:
     return "".join(out)
 
 
-def pdf_to_rtf(in_path: str, out_path: str):
+def pdf_to_rtf(in_path: str, out_path: str, password=None):
     """Plain text wrapped in minimal RTF for compatibility."""
-    src = fitz.open(in_path)
+    src = open_pdf(in_path, password)
     body = []
     try:
         for i in range(src.page_count):

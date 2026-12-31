@@ -994,13 +994,13 @@ class MainWindow(QMainWindow):
         t = self._current_tab()
         if not t or not t.path:
             QMessageBox.information(self, "Split", "Save the PDF first"); return
-        SplitDialog(t.path, t.doc.page_count, self).exec()
+        SplitDialog(t.path, t.doc.page_count, self, password=t.doc.password).exec()
 
     def _do_compress(self):
         t = self._current_tab()
         if not t or not t.path:
             QMessageBox.information(self, "Compress", "Save the PDF first"); return
-        CompressDialog(t.path, self).exec()
+        CompressDialog(t.path, self, password=t.doc.password).exec()
 
     def _do_encrypt(self):
         t = self._current_tab()
@@ -1027,7 +1027,7 @@ class MainWindow(QMainWindow):
         t = self._current_tab()
         if not t or not t.path:
             QMessageBox.information(self, "OCR", "Save the PDF first"); return
-        OcrDialog(t.path, self).exec()
+        OcrDialog(t.path, self, password=t.doc.password).exec()
 
     def _do_watermark(self):
         if not self._current_tab(): return
@@ -1187,7 +1187,7 @@ class MainWindow(QMainWindow):
         t = self._current_tab()
         if not t or not t.path:
             QMessageBox.information(self, "Export", "Save the PDF first"); return
-        ExportDialog(t.path, self).exec()
+        ExportDialog(t.path, self, password=t.doc.password).exec()
 
     def _do_export_docx(self):
         t = self._current_tab()
@@ -1197,7 +1197,7 @@ class MainWindow(QMainWindow):
         if not out: return
         try:
             from .converters import pdf_to_docx
-            pdf_to_docx(t.path, out)
+            pdf_to_docx(t.path, out, password=t.doc.password)
             QMessageBox.information(self, "Export", f"Saved to {out}")
         except Exception as e:
             QMessageBox.critical(self, "Export failed", str(e))
@@ -1210,7 +1210,7 @@ class MainWindow(QMainWindow):
         if not out: return
         try:
             from .converters import pdf_to_xlsx
-            n = pdf_to_xlsx(t.path, out)
+            n = pdf_to_xlsx(t.path, out, password=t.doc.password)
             QMessageBox.information(self, "Export", f"Saved to {out}\nExtracted {n} table(s).")
         except Exception as e:
             QMessageBox.critical(self, "Export failed", str(e))
@@ -1223,7 +1223,7 @@ class MainWindow(QMainWindow):
         if not out: return
         try:
             from .converters import pdf_to_html
-            pdf_to_html(t.path, out)
+            pdf_to_html(t.path, out, password=t.doc.password)
             QMessageBox.information(self, "Export", f"Saved to {out}")
         except Exception as e:
             QMessageBox.critical(self, "Export failed", str(e))
@@ -1236,7 +1236,8 @@ class MainWindow(QMainWindow):
         if not out_dir: return
         try:
             from .pdf_engine import pdf_to_images
-            files = pdf_to_images(t.path, out_dir, fmt="png", dpi=200)
+            files = pdf_to_images(t.path, out_dir, fmt="png", dpi=200,
+                                  password=t.doc.password)
             QMessageBox.information(self, "Export", f"Wrote {len(files)} PNG(s) to {out_dir}")
         except Exception as e:
             QMessageBox.critical(self, "Export failed", str(e))
@@ -1249,7 +1250,7 @@ class MainWindow(QMainWindow):
         if not out: return
         try:
             from .converters import pdf_to_rtf
-            pdf_to_rtf(t.path, out)
+            pdf_to_rtf(t.path, out, password=t.doc.password)
             QMessageBox.information(self, "Export", f"Saved to {out}")
         except Exception as e:
             QMessageBox.critical(self, "Export failed", str(e))
@@ -1262,7 +1263,7 @@ class MainWindow(QMainWindow):
         if not out: return
         try:
             from .pdf_engine import extract_text
-            extract_text(t.path, out)
+            extract_text(t.path, out, password=t.doc.password)
             QMessageBox.information(self, "Export", f"Saved to {out}")
         except Exception as e:
             QMessageBox.critical(self, "Export failed", str(e))
