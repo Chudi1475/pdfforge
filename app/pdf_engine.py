@@ -62,6 +62,38 @@ def open_pdf(path: str, password: Optional[str] = None) -> fitz.Document:
     return doc
 
 
+def _top_level_dicts(array_src: str) -> list[tuple[int, int]]:
+    """(start, end) of each << ... >> directly inside a PDF array source
+    string like "[<<...>> 12 0 R <<...>>]", skipping over strings."""
+    spans, dict_depth, arr_depth, start, i = [], 0, 0, 0, 0
+    n = len(array_src)
+    while i < n:
+        c = array_src[i]
+        if c == "(":  # literal string: balanced parens, backslash escapes
+            par = 1; i += 1
+            while i < n and par:
+                if array_src[i] == "\\": i += 1
+                elif array_src[i] == "(": par += 1
+                elif array_src[i] == ")": par -= 1
+                i += 1
+            continue
+        if array_src.startswith("<<", i):
+            if dict_depth == 0 and arr_depth == 1:
+                start = i
+            dict_depth += 1; i += 2; continue
+        if array_src.startswith(">>", i):
+            dict_depth -= 1; i += 2
+            if dict_depth == 0 and arr_depth == 1:
+                spans.append((start, i))
+            continue
+        if c == "<":  # hex string
+            i = array_src.find(">", i) + 1 or n; continue
+        if dict_depth == 0 and c == "[": arr_depth += 1
+        elif dict_depth == 0 and c == "]": arr_depth -= 1
+        i += 1
+    return spans
+
+
 # ----------------------------------------------------------------------
 # document wrapper
 # ----------------------------------------------------------------------
@@ -143,9 +175,30 @@ class PdfDocument:
             if "/JavaScript" not in self.doc.xref_object(xref, compressed=True):
                 continue
             for prefix in self._JS_ACTION_PREFIXES:
-                kind, val = self.doc.xref_get_key(xref, prefix + "S")
-                if kind == "name" and val == "/JavaScript":
-                    self.doc.xref_set_key(xref, prefix + "JS", "()")
+                self._neutralize_js_action(xref, prefix)
+
+    def _neutralize_js_action(self, xref: int, path: str):
+        """Empty the script of the action at `path` in object `xref`, then
+        follow its /Next chain (a single action or an array of them)."""
+        kind, val = self.doc.xref_get_key(xref, path + "S")
+        if kind == "name" and val == "/JavaScript":
+            self.doc.xref_set_key(xref, path + "JS", "()")
+        kind, val = self.doc.xref_get_key(xref, path + "Next")
+        if kind == "dict":
+            self._neutralize_js_action(xref, path + "Next/")
+        elif kind == "array" and "/JavaScript" in val:
+            # array items cannot be addressed by key path, so move each
+            # inline action into its own object (same meaning) and clean it.
+            # Referenced actions are separate objects the caller visits.
+            out, pos = [], 0
+            for start, end in _top_level_dicts(val):
+                new = self.doc.get_new_xref()
+                self.doc.update_object(new, val[start:end])
+                self._neutralize_js_action(new, "")
+                out += [val[pos:start], f" {new} 0 R "]
+                pos = end
+            out.append(val[pos:])
+            self.doc.xref_set_key(xref, path + "Next", "".join(out))
 
     # ----- rendering -----
     def render(self, index: int, zoom: float = 1.0) -> bytes:
